@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>やること管理 — デモ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      background-color: #f8f7f4;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideOut {
+      from { opacity: 1; transform: translateX(0); }
+      to   { opacity: 0; transform: translateX(20px); }
+    }
+    .task-enter { animation: fadeIn 0.25s ease-out forwards; }
+    .task-exit  { animation: slideOut 0.2s ease-in forwards; }
+
+    /* チェックボタンのホバー時のチェックマーク */
+    .check-btn:not(.checked):hover .check-icon { opacity: 0.35; }
+    .check-btn.checked .check-icon            { opacity: 1; }
+  </style>
+</head>
+<body class="min-h-screen flex items-start justify-center pt-16 pb-16 px-4">
+
+  <div class="w-full max-w-lg">
+
+    <!-- ヘッダー -->
+    <div class="mb-10 text-center">
+      <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-500 mb-4 shadow-lg">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke="white" class="w-6 h-6">
+          <path stroke-linecap="round" stroke-linejoin="round"
+            d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <h1 class="text-3xl font-bold text-gray-800 tracking-tight">やること</h1>
+      <p id="subtitle" class="text-sm text-gray-400 mt-1">タスクを追加してみましょう</p>
+    </div>
+
+    <!-- 入力フォーム -->
+    <div class="flex gap-2 mb-6">
+      <input
+        id="taskInput"
+        type="text"
+        placeholder="新しいタスクを入力..."
+        class="flex-1 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 placeholder-gray-300 shadow-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 transition-all duration-200"
+      />
+      <button
+        id="addBtn"
+        class="rounded-xl bg-indigo-500 px-5 py-3 text-sm font-medium text-white shadow-sm hover:bg-indigo-600 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-200"
+        disabled
+      >
+        追加
+      </button>
+    </div>
+
+    <!-- フィルター（タスクがあるときだけ表示） -->
+    <div id="filterBar" class="hidden flex gap-1 mb-4 bg-white rounded-xl p-1 shadow-sm border border-gray-100">
+      <button data-filter="all"    class="filter-btn flex-1 py-2 rounded-lg text-xs font-medium transition-all duration-200 bg-indigo-500 text-white shadow-sm">すべて</button>
+      <button data-filter="active" class="filter-btn flex-1 py-2 rounded-lg text-xs font-medium transition-all duration-200 text-gray-400 hover:text-gray-600">未完了</button>
+      <button data-filter="done"   class="filter-btn flex-1 py-2 rounded-lg text-xs font-medium transition-all duration-200 text-gray-400 hover:text-gray-600">完了済み</button>
+    </div>
+
+    <!-- タスクリスト -->
+    <div id="taskList" class="space-y-2"></div>
+
+    <!-- 完了済みを一括削除 -->
+    <div id="clearDone" class="hidden mt-4 text-center">
+      <button id="clearDoneBtn" class="text-xs text-gray-300 hover:text-red-400 transition-colors duration-200"></button>
+    </div>
+  </div>
+
+  <script>
+    let tasks = JSON.parse(localStorage.getItem('todo-tasks') || '[]');
+    let filter = 'all';
+
+    const input    = document.getElementById('taskInput');
+    const addBtn   = document.getElementById('addBtn');
+    const taskList = document.getElementById('taskList');
+    const subtitle = document.getElementById('subtitle');
+    const filterBar= document.getElementById('filterBar');
+    const clearDone= document.getElementById('clearDone');
+    const clearDoneBtn = document.getElementById('clearDoneBtn');
+
+    // 入力状態に応じてボタンの有効/無効
+    input.addEventListener('input', () => {
+      addBtn.disabled = !input.value.trim();
+    });
+
+    // Enterで追加
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') addTask();
+    });
+    addBtn.addEventListener('click', addTask);
+
+    // フィルターボタン
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        filter = btn.dataset.filter;
+        document.querySelectorAll('.filter-btn').forEach(b => {
+          b.className = 'filter-btn flex-1 py-2 rounded-lg text-xs font-medium transition-all duration-200 text-gray-400 hover:text-gray-600';
+        });
+        btn.className = 'filter-btn flex-1 py-2 rounded-lg text-xs font-medium transition-all duration-200 bg-indigo-500 text-white shadow-sm';
+        render();
+      });
+    });
+
+    // 完了済み一括削除
+    clearDoneBtn.addEventListener('click', () => {
+      const doneItems = document.querySelectorAll('[data-done="true"]');
+      doneItems.forEach(el => el.classList.add('task-exit'));
+      setTimeout(() => {
+        tasks = tasks.filter(t => !t.done);
+        save(); render();
+      }, 200);
+    });
+
+    function addTask() {
+      const text = input.value.trim();
+      if (!text) return;
+      tasks.unshift({ id: crypto.randomUUID(), text, done: false, createdAt: new Date().toISOString() });
+      input.value = '';
+      addBtn.disabled = true;
+      save(); render();
+    }
+
+    function toggleTask(id) {
+      tasks = tasks.map(t => t.id === id ? { ...t, done: !t.done } : t);
+      save(); render();
+    }
+
+    function removeTask(id) {
+      const el = document.querySelector(`[data-id="${id}"]`);
+      if (el) {
+        el.classList.add('task-exit');
+        setTimeout(() => {
+          tasks = tasks.filter(t => t.id !== id);
+          save(); render();
+        }, 200);
+      }
+    }
+
+    function save() {
+      localStorage.setItem('todo-tasks', JSON.stringify(tasks));
+    }
+
+    function render() {
+      const activeCount = tasks.filter(t => !t.done).length;
+      const doneCount   = tasks.filter(t =>  t.done).length;
+
+      // サブタイトル更新
+      if (tasks.length === 0) {
+        subtitle.textContent = 'タスクを追加してみましょう';
+      } else if (activeCount === 0) {
+        subtitle.textContent = '全部完了！お疲れさまでした 🎉';
+      } else {
+        subtitle.textContent = `残り ${activeCount} 件`;
+      }
+
+      // フィルターバー表示切替
+      filterBar.classList.toggle('hidden', tasks.length === 0);
+      filterBar.classList.toggle('flex', tasks.length > 0);
+
+      // フィルタラベル更新
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        const f = btn.dataset.filter;
+        let label = f === 'all' ? 'すべて' : f === 'active' ? '未完了' : '完了済み';
+        if (f === 'active' && activeCount > 0) label += ` (${activeCount})`;
+        if (f === 'done'   && doneCount   > 0) label += ` (${doneCount})`;
+        btn.textContent = label;
+      });
+
+      // タスクリスト描画
+      const filtered = tasks.filter(t => {
+        if (filter === 'active') return !t.done;
+        if (filter === 'done')   return  t.done;
+        return true;
+      });
+
+      if (filtered.length === 0 && tasks.length > 0) {
+        taskList.innerHTML = `<p class="text-center py-12 text-gray-300 text-sm">
+          ${filter === 'active' ? '未完了のタスクはありません' : '完了済みのタスクはありません'}
+        </p>`;
+      } else {
+        taskList.innerHTML = filtered.map(task => `
+          <div
+            class="group flex items-center gap-3 rounded-xl bg-white px-4 py-3.5 shadow-sm border transition-all duration-200 task-enter ${
+              task.done ? 'border-gray-100 opacity-60' : 'border-gray-100 hover:border-indigo-100 hover:shadow-md'
+            }"
+            data-id="${task.id}"
+            data-done="${task.done}"
+          >
+            <!-- チェックボタン -->
+            <button
+              onclick="toggleTask('${task.id}')"
+              aria-label="${task.done ? '未完了に戻す' : '完了にする'}"
+              class="check-btn flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-200 ${
+                task.done
+                  ? 'checked border-indigo-400 bg-indigo-500 text-white'
+                  : 'border-gray-200 hover:border-indigo-300 text-indigo-300'
+              }"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke="currentColor" class="check-icon w-4 h-4 transition-all duration-200" style="opacity:${task.done ? 1 : 0}">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
+              </svg>
+            </button>
+
+            <!-- テキスト -->
+            <span class="flex-1 text-sm leading-relaxed transition-all duration-200 ${
+              task.done ? 'line-through text-gray-400' : 'text-gray-700'
+            }">
+              ${escapeHtml(task.text)}
+            </span>
+
+            <!-- 削除ボタン -->
+            <button
+              onclick="removeTask('${task.id}')"
+              aria-label="削除"
+              class="flex-shrink-0 text-gray-200 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all duration-200 p-1 rounded-lg hover:bg-red-50"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke="currentColor" class="w-4 h-4">
+                <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/>
+              </svg>
+            </button>
+          </div>
+        `).join('');
+      }
+
+      // 完了済み一括削除ボタン
+      if (doneCount > 0) {
+        clearDone.classList.remove('hidden');
+        clearDoneBtn.textContent = `完了済みを削除 (${doneCount}件)`;
+      } else {
+        clearDone.classList.add('hidden');
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // 初期描画
+    render();
+  </script>
+</body>
+</html>
